@@ -1,0 +1,791 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- YouTube埋め込みは Referer が無いとエラー153になるため、送り元を明示的に許可する -->
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>プレイリストスペース v0.1.4</title>
+<style>
+  :root{
+    --bg:#0e1320; --panel:#161d2e; --line:#26304a; --text:#e8ecf5; --sub:#8f9ab3;
+    --accent:#f5a524; --accent2:#5cc8f0; --danger:#ff7a7a;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--text)}
+  header{padding:14px 20px;border-bottom:1px solid var(--line);font-weight:700;font-size:18px}
+  header small{color:var(--sub);font-weight:400;font-size:12px;margin-left:6px}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:16px;padding:16px 20px;max-width:1320px;margin:0 auto}
+  .col{display:flex;flex-direction:column;gap:16px;min-width:0}
+  .right{position:sticky;top:16px;align-self:start}
+  @media (max-width:900px){ main{grid-template-columns:1fr} .right{position:static} }
+
+  section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  h2{margin:0 0 10px;font-size:14px;color:var(--sub);font-weight:600;display:flex;align-items:center;gap:8px}
+  h2 .no{display:inline-grid;place-items:center;width:20px;height:20px;border:1px solid var(--sub);border-radius:50%;font-size:11px}
+  h2 .count{margin-left:auto;font-weight:400}
+
+  input,textarea,button{font:inherit;color:var(--text)}
+  input,textarea{width:100%;padding:9px 11px;border-radius:8px;border:1px solid var(--line);background:#0f1524}
+  input:focus,textarea:focus{outline:none;border-color:var(--accent)}
+  textarea{resize:vertical}
+  button{cursor:pointer;padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:#1c2438}
+  button:hover{border-color:var(--accent2)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#1a1300;font-weight:700}
+  button.primary:hover{filter:brightness(1.08)}
+  button:disabled{opacity:.5;cursor:default}
+
+  /* ① リスト情報 */
+  .info{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:12px}
+  @media (max-width:600px){ .info{grid-template-columns:1fr} }
+  #name{font-size:22px;font-weight:700;background:transparent;border-color:transparent;padding:4px 6px}
+  #desc{background:transparent;border-color:transparent;color:var(--sub);padding:4px 6px}
+  #name:hover,#desc:hover{border-color:var(--line)}
+  .memo{background:#2a2412;border:1px solid #5a4818;border-radius:10px;padding:8px 10px}
+  .memo label{color:var(--accent);font-size:12px;font-weight:700}
+  #memo{background:transparent;border:none;padding:4px 0;font-size:13px}
+
+  /* ② 曲の追加 */
+  .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:10px}
+  .tabs button{border:none;border-radius:0;background:none;color:var(--sub);padding:6px 12px;border-bottom:2px solid transparent}
+  .tabs button.on{color:var(--accent);border-bottom-color:var(--accent)}
+  .row{display:flex;gap:8px;margin:8px 0;flex-wrap:wrap}
+  .row input{flex:1;min-width:150px}
+  .hint{font-size:12px;color:var(--sub);margin:4px 0}
+  .warn{color:var(--accent)}
+  #msg{min-height:1.3em;font-size:13px;color:var(--accent2)}
+  #msg.err{color:var(--danger)}
+
+  /* ③ 曲リスト */
+  #list{list-style:none;margin:0;padding:0}
+  #list li{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:8px;border:1px solid transparent;border-bottom-color:var(--line)}
+  #list li.now{border-color:var(--accent);background:#2a2412;box-shadow:0 0 12px #f5a52433}
+  #list li.ng{opacity:.45}
+  #list .num{width:24px;text-align:right;color:var(--sub);font-variant-numeric:tabular-nums}
+  #list li.now .num,#list li.now .t{color:var(--accent)}
+  #list img{width:64px;height:36px;object-fit:cover;border-radius:4px;background:#000;flex:none}
+  #list .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #list .t .a{color:var(--sub)}
+  #list .t .pending{color:var(--sub);font-style:italic}
+  .tag{font-size:11px;padding:1px 6px;border-radius:999px;background:#26304a;color:var(--sub);margin-left:6px}
+  #list button{padding:2px 8px;border-radius:6px;background:none;color:var(--sub)}
+  #list button:hover{color:var(--text)}
+  .empty{color:var(--sub);font-size:13px;padding:12px 4px}
+
+  /* ④ ボタン */
+  .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .btns .primary{grid-column:1/3}
+
+  /* ⑤ プレイヤー */
+  .frame{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:8px;overflow:hidden}
+  .frame iframe,.frame #player{position:absolute;inset:0;width:100%;height:100%}
+  .np{display:flex;align-items:center;gap:10px;margin:12px 0 4px}
+  .badge{font-size:12px;background:var(--accent);color:#1a1300;border-radius:999px;padding:2px 10px;font-weight:700;flex:none}
+  .badge.off{background:#26304a;color:var(--sub)}
+  #npTitle{font-weight:700;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #npArtist{color:var(--sub);font-size:13px;margin-left:2px}
+  .ctrl{display:flex;align-items:center;gap:8px;margin-top:10px}
+  .ctrl button{padding:6px 12px}
+  #autoNext{margin-left:auto}
+  #autoNext.on{border-color:var(--accent2);color:var(--accent2)}
+  .next{margin-top:10px;font-size:12px;color:var(--sub);border-top:1px solid var(--line);padding-top:8px}
+
+  /* 一括取り込み用の隠しプレイヤー（display:none だと初期化が止まるため、1px・透明・画面外） */
+  /* v0.1.1: 1pxだと初期化されない環境があるため、実寸(320x180)で画面外に置く */
+  #importerWrap{position:fixed;left:-10000px;top:0;width:320px;height:180px;opacity:0;pointer-events:none}
+  #blobWarn{display:none;background:#3a2d12;color:#ffd28a;padding:8px 20px;font-size:13px}
+  .relayRow{display:flex;gap:6px;margin-top:6px}
+  .relayRow input{font-size:12px;padding:6px 8px}
+  #fileWarn{display:none;background:#3a1d1d;color:#ffb3b3;padding:8px 20px;font-size:13px}
+  #ytLink{font-size:12px;color:var(--accent2);margin-left:8px}
+  details.diag{margin-top:10px;font-size:12px;color:var(--sub)}
+  details.diag pre{white-space:pre-wrap;word-break:break-all;background:#0f1524;padding:8px;border-radius:6px;margin:6px 0}
+</style>
+</head>
+<body>
+<header>🎵 プレイリストスペース<small>v0.1.4</small></header>
+<div id="fileWarn">⚠ ファイルを直接開いています（file://）。YouTubeの再生や一括取り込みが失敗しやすいので、スペース（http/https）上で開いてください。</div>
+<div id="blobWarn">⚠ このページは blob: のURLで開かれているため、YouTubeに送り元が伝わらず、埋め込み再生と一括取り込みができません。⑤の診断情報から「中継ページURL」を設定してください。設定するまでは「YouTubeでまとめて開く」で聴けます。</div>
+
+<main>
+  <div class="col">
+    <!-- ① リスト情報 -->
+    <section>
+      <h2><span class="no">1</span>リスト情報</h2>
+      <div class="info">
+        <div>
+          <input id="name" placeholder="プレイリスト名">
+          <input id="desc" placeholder="説明文">
+        </div>
+        <div class="memo">
+          <label for="memo">並びの意図メモ</label>
+          <textarea id="memo" rows="3" placeholder="例：最初は静かに始めて、中盤で少しテンポを上げていく"></textarea>
+        </div>
+      </div>
+    </section>
+
+    <!-- ② 曲の追加 -->
+    <section>
+      <h2><span class="no">2</span>曲の追加</h2>
+      <div class="tabs">
+        <button data-tab="one" class="on">単曲URL</button>
+        <button data-tab="many">プレイリスト一括</button>
+      </div>
+      <div id="tab-one">
+        <div class="row"><input id="url" placeholder="YouTube / YouTube Music の曲URLを貼る"></div>
+        <div class="row">
+          <input id="title" placeholder="タイトル（任意）">
+          <input id="artist" placeholder="アーティスト（任意）">
+          <button id="addOne" class="primary">追加</button>
+        </div>
+      </div>
+      <div id="tab-many" hidden>
+        <div class="row">
+          <input id="plUrl" placeholder="YouTube / YouTube Music の公開プレイリストURL（list= 付き）">
+          <button id="addMany" class="primary">取り込み</button>
+        </div>
+        <p class="hint">公開・限定公開のリストに対応。取れるのは最大200曲ほど。タイトルは再生したときに入ります。</p>
+        <p class="hint warn" id="rdWarn" hidden>⚠ 自動生成のミックス（list=RD…）は取り込めないことがあります。</p>
+      </div>
+      <div id="msg"></div>
+    </section>
+
+    <!-- ③ 曲リスト -->
+    <section>
+      <h2><span class="no">3</span>曲リスト<span class="count" id="count"></span></h2>
+      <ol id="list"></ol>
+    </section>
+  </div>
+
+  <div class="col right">
+    <!-- ④ ボタン -->
+    <section>
+      <h2><span class="no">4</span>ボタン</h2>
+      <div class="btns">
+        <button id="share" class="primary">🔗 共有URLをコピー</button>
+        <button id="play">▶ 連続再生</button>
+        <button id="newList">新規リスト</button>
+        <button id="openYt" style="grid-column:1/3">↗ YouTubeでまとめて開く（先頭50曲）</button>
+      </div>
+    </section>
+
+    <!-- ⑤ プレイヤー -->
+    <section>
+      <h2><span class="no">5</span>プレイヤー</h2>
+      <div class="frame"><div id="player"></div></div>
+      <div class="np">
+        <span class="badge off" id="badge">停止中</span>
+        <div style="min-width:0">
+          <div id="npTitle">—</div>
+          <div id="npArtist"></div>
+        </div>
+      </div>
+      <div class="ctrl">
+        <button id="prev" title="前へ">⏮</button>
+        <button id="toggle" title="再生 / 一時停止">⏯</button>
+        <button id="next" title="次へ">⏭</button>
+        <button id="autoNext" class="on">連続再生 ON</button>
+      </div>
+      <div class="next" id="nextUp">次の曲：—<a id="ytLink" target="_blank" rel="noopener" hidden>YouTubeで開く ↗</a></div>
+      <details class="diag" id="diagBox">
+        <summary>診断情報（動かないときはこれを貼ってください）</summary>
+        <pre id="diag"></pre>
+        <button id="diagCopy">コピー</button>
+        <div class="hint">中継ページURL（空なら直接埋め込み。保存すると再読み込みします）</div>
+        <div class="relayRow"><input id="relayInput" placeholder="https://…/relay.html"><button id="relaySave">保存</button></div>
+        <div class="hint">スペースが中継ページの埋め込みを禁止しているとき（CSP）は、別窓で中継ページを開いて、そこで再生できます</div>
+        <div class="relayRow"><button id="popupOpen">🪟 別窓プレイヤーを開く</button></div>
+      </details>
+    </section>
+  </div>
+</main>
+
+<div id="importerWrap"><div id="importer"></div></div>
+
+<script>
+'use strict';
+// ===== データ =====
+// state: {name, desc, memo, tracks:[{id, title, artist, ng?}]}
+// 保存先：v0.1 は localStorage のみ。共有は # 以降に「名前・説明・メモ＋動画ID(11文字)の連結」を詰める。
+const KEY = 'playlist-space-v0.1';
+const ID_RE = /^[A-Za-z0-9_-]{11}$/;
+const $ = id => document.getElementById(id);
+const VERSION = 'v0.1.5';
+const PS = {UNSTARTED:-1, ENDED:0, PLAYING:1, PAUSED:2, BUFFERING:3, CUED:5};
+// v0.1.3: blob: のページは Referer を送れない（ブラウザの仕様）ため、YouTubeが152/153で拒否する。
+// 普通のHTTPSのURLに置いた中継ページ（relay.html）にYouTubeを埋め込ませ、postMessage で操作する。
+// 中継ページURLは ⑤診断情報の欄から設定（localStorage に保存）。DEFAULT_RELAY に直書きしてもよい。
+const DEFAULT_RELAY = '';
+const RELAY_KEY = 'playlist-space-relay';
+const RELAY = (() => { let u = ''; try { u = localStorage.getItem(RELAY_KEY) || ''; } catch(e){} return u || DEFAULT_RELAY; })();
+let relayInfo = '', relayVersion = '', relayFrameStatus = '-', relayMode = '-';
+// v0.1.5: CSP でブロックされたもの（frame-src など）を記録する。中継ページの iframe が弾かれたかどうかがわかる
+const cspBlocks = [];
+let relayBlocked = false;
+document.addEventListener('securitypolicyviolation', e => {
+  const item = (e.effectiveDirective || e.violatedDirective) + ' → ' + (e.blockedURI || '?');
+  if (cspBlocks.length < 8 && !cspBlocks.includes(item)) cspBlocks.push(item);
+  try {
+    if (RELAY && /^(frame|child)-src/.test(e.effectiveDirective || e.violatedDirective) &&
+        e.blockedURI && new URL(e.blockedURI).origin === new URL(RELAY).origin) {
+      relayBlocked = true; relayFrameStatus = 'CSP（' + (e.effectiveDirective || e.violatedDirective) + '）でブロックされた';
+      $('diagBox').open = true;
+      msg('スペースのセキュリティ設定（CSP）が中継ページの埋め込みを禁止しています。⑤の「別窓プレイヤーを開く」で再生するか、本体を普通のHTTPSページとして開いてください', true);
+    }
+  } catch(_){}
+  if (typeof diag === 'function') diag();
+});
+
+let state = {name:'', desc:'', memo:'', tracks:[]};
+let nowIndex = -1;
+let autoNext = true;
+// v0.1.1: 再生用と取り込み用の準備完了を別々に持つ（v0.1は両方揃うまで再生も止まっていた）
+let player = null, importer = null, playerReady = false, importerReady = false;
+let apiStatus = '読み込み中', playerStatus = '未作成', importerStatus = '未作成', lastError = '';
+let errStreak = 0;
+
+function b64urlEncode(str){
+  const bytes = new TextEncoder().encode(str);
+  let bin = ''; bytes.forEach(b => bin += String.fromCharCode(b));
+  return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function b64urlDecode(s){
+  s = s.replace(/-/g,'+').replace(/_/g,'/'); while (s.length % 4) s += '=';
+  const bin = atob(s);
+  return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
+}
+
+function fromHash(){
+  if (location.hash.length <= 1) return null;
+  try {
+    const o = JSON.parse(b64urlDecode(location.hash.slice(1)));
+    const ids = (o.v || '').match(/.{11}/g) || [];
+    return {name:o.n||'', desc:o.d||'', memo:o.m||'',
+            tracks: ids.filter(id => ID_RE.test(id)).map(id => ({id, title:'', artist:''}))};
+  } catch(e){ return null; }
+}
+function load(){
+  const shared = fromHash();
+  if (shared) {
+    // 共有URLから開いた：その内容を自分のリストとして保存し、# は消す（再読込で編集が戻らないように）
+    try { history.replaceState(null, '', location.pathname + location.search); } catch(e){}
+    let mine = null;
+    try { mine = JSON.parse(localStorage.getItem(KEY)); } catch(e){}
+    if (mine && mine.tracks && mine.tracks.length &&
+        !confirm('共有されたリスト（' + shared.tracks.length + '曲）を開きます。今のリスト（' + mine.tracks.length + '曲）は上書きされます。よろしいですか？')) {
+      state = mine; return '共有リストは開かず、今のリストのままにしました';
+    }
+    state = shared; save();
+    return '共有されたリストを開きました（' + shared.tracks.length + '曲）';
+  }
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.tracks)) state = s; } catch(e){}
+  return '';
+}
+function save(){ try { localStorage.setItem(KEY, JSON.stringify(state)); } catch(e){ msg('ブラウザに保存できませんでした', true); } }
+function shareUrl(){
+  const o = {n:state.name, d:state.desc, m:state.memo, v:state.tracks.map(t => t.id).join('')};
+  return location.href.split('#')[0] + '#' + b64urlEncode(JSON.stringify(o));
+}
+
+// ===== URL解析 =====
+// youtube.com/watch?v= / music.youtube.com/watch?v= / youtu.be/ID / youtube.com/shorts/ID / embed/ID / live/ID
+function videoId(u){
+  u = u.trim();
+  if (ID_RE.test(u)) return u;
+  try {
+    const x = new URL(u);
+    const host = x.hostname.replace(/^(www|m)\./,'');
+    let id = null;
+    if (host === 'youtu.be') id = x.pathname.split('/')[1];
+    else if (/(^|\.)youtube(-nocookie)?\.com$/.test(host)) {
+      id = x.searchParams.get('v');
+      if (!id) { const m = x.pathname.match(/^\/(shorts|embed|live|v)\/([^/?#]+)/); if (m) id = m[2]; }
+    }
+    return id && ID_RE.test(id) ? id : null;
+  } catch(e){ return null; }
+}
+function listId(u){
+  u = u.trim();
+  try { return new URL(u).searchParams.get('list'); }
+  catch(e){ return /^[A-Za-z0-9_-]{12,}$/.test(u) ? u : null; }
+}
+
+// ===== 描画 =====
+function msg(t, err){ const m = $('msg'); m.textContent = t; m.className = err ? 'err' : ''; }
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function renderInfo(){
+  $('name').value = state.name; $('desc').value = state.desc; $('memo').value = state.memo;
+}
+function render(){
+  const ol = $('list'); ol.innerHTML = '';
+  $('count').textContent = '全 ' + state.tracks.length + ' 曲';
+  if (!state.tracks.length) {
+    ol.innerHTML = '<li class="empty">まだ曲がありません。② から追加してください。</li>';
+  }
+  state.tracks.forEach((t, i) => {
+    const li = document.createElement('li');
+    if (i === nowIndex) li.classList.add('now');
+    if (t.ng) li.classList.add('ng');
+    const label = t.title
+      ? esc(t.title) + (t.artist ? ' <span class="a">— ' + esc(t.artist) + '</span>' : '')
+      : '<span class="pending">（再生時にタイトル取得）' + esc(t.id) + '</span>';
+    li.innerHTML =
+      '<button data-a="play" title="再生">▶</button>' +
+      '<span class="num">' + String(i + 1).padStart(2, '0') + '</span>' +
+      '<img loading="lazy" alt="" src="https://i.ytimg.com/vi/' + esc(t.id) + '/mqdefault.jpg">' +
+      '<span class="t">' + label + (t.ng ? '<span class="tag">再生不可</span>' : '') + '</span>' +
+      '<button data-a="up" title="上へ">↑</button>' +
+      '<button data-a="down" title="下へ">↓</button>' +
+      '<button data-a="del" title="削除">✕</button>';
+    li.querySelectorAll('button').forEach(b => b.onclick = () => {
+      ({play:() => playAt(i), up:() => move(i,-1), down:() => move(i,1), del:() => remove(i)})[b.dataset.a]();
+    });
+    ol.append(li);
+  });
+  renderNowPlaying();
+}
+function renderNowPlaying(){
+  const t = state.tracks[nowIndex];
+  $('npTitle').textContent = t ? (t.title || t.id) : '—';
+  $('npArtist').textContent = t ? (t.artist || '') : '';
+  const playing = player && playerReady && player.getPlayerState && player.getPlayerState() === PS.PLAYING;
+  const yl = $('ytLink');
+  if (t) { yl.href = 'https://www.youtube.com/watch?v=' + t.id; yl.hidden = false; } else yl.hidden = true;
+  const b = $('badge');
+  b.textContent = !t ? '停止中' : playing ? '再生中' : '一時停止';
+  b.className = 'badge' + (playing ? '' : ' off');
+  const n = state.tracks[nowIndex + 1];
+  $('nextUp').textContent = '次の曲：' + (n ? (n.title || n.id) : '—');
+}
+
+['name','desc','memo'].forEach(k => $(k).oninput = e => { state[k] = e.target.value; save(); });
+
+// タブ切り替え
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  $('tab-one').hidden = b.dataset.tab !== 'one';
+  $('tab-many').hidden = b.dataset.tab !== 'many';
+  msg('');
+});
+
+// ===== 編集操作 =====
+function move(i, d){
+  const j = i + d; if (j < 0 || j >= state.tracks.length) return;
+  [state.tracks[i], state.tracks[j]] = [state.tracks[j], state.tracks[i]];
+  if (nowIndex === i) nowIndex = j; else if (nowIndex === j) nowIndex = i;
+  save(); render();
+}
+function remove(i){
+  state.tracks.splice(i, 1);
+  if (nowIndex > i) nowIndex--; else if (nowIndex === i) nowIndex = -1;
+  save(); render();
+}
+
+// 単曲追加
+function addOne(){
+  const id = videoId($('url').value);
+  if (!id) return msg('曲URLから動画IDを読み取れませんでした', true);
+  state.tracks.push({id, title: $('title').value.trim(), artist: $('artist').value.trim()});
+  $('url').value = $('title').value = $('artist').value = '';
+  save(); render(); msg('1曲追加しました');
+}
+$('addOne').onclick = addOne;
+['url','title','artist'].forEach(k => $(k).onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) addOne(); });
+
+// 公開プレイリスト一括追加
+// APIキー不要：隠しプレイヤーにリストを cue し、getPlaylist() で動画ID一覧を得る。15秒でタイムアウト。
+$('plUrl').oninput = () => { $('rdWarn').hidden = !/^RD/.test(listId($('plUrl').value) || ''); };
+let importing = false;
+function addMany(){
+  if (importing) return;
+  const lid = listId($('plUrl').value);
+  if (!lid) return msg('URLに list= が見つかりません', true);
+  if (RELAY) return addManyViaRelay(lid);
+  if (apiStatus !== 'OK') return msg('YouTubeの部品を読み込めていません（' + apiStatus + '）。⑤の診断情報を見てください', true);
+  importing = true; $('addMany').disabled = true;
+  msg('読み込み中…');
+  let done = false, timer = null;
+  const finish = (text, err) => { done = true; clearInterval(timer); importing = false; $('addMany').disabled = false; msg(text, err); diag(); };
+  ensureImporter().then(() => {
+    try { importer.cuePlaylist({listType:'playlist', list: lid}); }
+    catch(e){ return finish('取り込みを開始できませんでした：' + e.message, true); }
+    poll();
+  }).catch(err => finish(err, true));
+  function poll(){
+  const started = Date.now();
+  let last = 0, stableSince = 0;
+  timer = setInterval(() => {
+    if (done) return;
+    const ids = (importer.getPlaylist && importer.getPlaylist()) || [];
+    // 件数が1秒間変わらなければ確定とみなす（読み込み途中で切らないため）
+    if (ids.length && ids.length === last) {
+      if (!stableSince) stableSince = Date.now();
+      if (Date.now() - stableSince >= 1000) {
+        const valid = ids.filter(id => ID_RE.test(id));
+        valid.forEach(id => state.tracks.push({id, title:'', artist:''}));
+        save(); render(); $('plUrl').value = ''; $('rdWarn').hidden = true;
+        return finish(valid.length + '曲を取り込みました');
+      }
+    } else { last = ids.length; stableSince = 0; }
+    if (Date.now() - started > 15000) finish('取り込めませんでした（非公開リスト・自動ミックス・URL違いの可能性。list=の値：' + lid + '）', true);
+  }, 300);
+  }
+}
+// 中継モードの一括取り込み：中継ページ側で cue と件数の安定判定までやり、ID一覧だけ返してもらう
+function addManyViaRelay(lid){
+  if (!player || !playerReady) return msg('中継ページが準備できていません（' + playerStatus + '）。⑤の診断情報を見てください', true);
+  importing = true; $('addMany').disabled = true; msg('読み込み中…（中継ページ経由）');
+  player.importList(lid, 30000).then(m => {
+    importing = false; $('addMany').disabled = false;
+    if (m.type !== 'imported') { msg(m.msg || '取り込めませんでした', true); return diag(); }
+    const valid = (m.ids || []).filter(id => ID_RE.test(id));
+    valid.forEach(id => state.tracks.push({id, title:'', artist:''}));
+    save(); render(); $('plUrl').value = ''; $('rdWarn').hidden = true;
+    msg(valid.length + '曲を取り込みました'); diag();
+  });
+}
+// 取り込み用プレイヤーは、初めて取り込むときに作る（ページを開いた時点では作らない）
+let importerPromise = null;
+function ensureImporter(){
+  if (importerReady) return Promise.resolve();
+  if (importerPromise) return importerPromise;
+  importerPromise = new Promise((resolve, reject) => {
+    importerStatus = '作成中';
+    const to = setTimeout(() => {
+      importerStatus = 'タイムアウト'; importerPromise = null;
+      reject('取り込み用プレイヤーが10秒以内に準備できませんでした。⑤の診断情報を見てください');
+    }, 10000);
+    importer = new YT.Player(makeFrame('importer', 320, 180), {
+      events:{
+        onReady: () => { clearTimeout(to); importerReady = true; importerStatus = 'OK'; resolve(); },
+        onError: e => { importerStatus = 'エラー ' + e.data; }
+      }});
+  });
+  return importerPromise;
+}
+$('addMany').onclick = addMany;
+$('plUrl').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) addMany(); };
+
+// ===== 再生 =====
+function playAt(i){
+  if (!state.tracks[i]) return;
+  nowIndex = i;
+  if (!playerReady || !player) {
+    render();
+    return msg('プレイヤーが準備できていません（' + playerStatus + '）。「YouTubeで開く」から聴けます。⑤の診断情報も見てください', true);
+  }
+  player.loadVideoById(state.tracks[i].id); render();
+}
+function nextPlayable(from, dir){
+  for (let i = from + dir; i >= 0 && i < state.tracks.length; i += dir) if (!state.tracks[i].ng) return i;
+  return -1;
+}
+$('play').onclick = () => { const i = nextPlayable(-1, 1); if (i < 0) return msg('再生できる曲がありません', true); playAt(i); };
+$('prev').onclick = () => { const i = nextPlayable(nowIndex, -1); if (i >= 0) playAt(i); };
+$('next').onclick = () => { const i = nextPlayable(nowIndex, 1); if (i >= 0) playAt(i); };
+$('toggle').onclick = () => {
+  if (!player || !playerReady) return;
+  if (nowIndex < 0) return $('play').onclick();
+  player.getPlayerState() === PS.PLAYING ? player.pauseVideo() : player.playVideo();
+};
+$('autoNext').onclick = () => {
+  autoNext = !autoNext;
+  $('autoNext').textContent = '連続再生 ' + (autoNext ? 'ON' : 'OFF');
+  $('autoNext').classList.toggle('on', autoNext);
+};
+
+function onStateChange(e){
+  if (e.data === PS.PLAYING) {
+    errStreak = 0;
+    const t = state.tracks[nowIndex], d = player.getVideoData();
+    if (t && d && d.video_id === t.id) {
+      let changed = false;
+      if (!t.title && d.title) { t.title = d.title; changed = true; }
+      if (!t.artist && d.author) { t.artist = d.author; changed = true; }
+      if (t.ng) { delete t.ng; changed = true; }
+      if (changed) save();
+    }
+    render();
+    return;
+  }
+  if (e.data === PS.ENDED && autoNext) {
+    const i = nextPlayable(nowIndex, 1);
+    if (i >= 0) return playAt(i);
+  }
+  renderNowPlaying();
+}
+// 埋め込み禁止・削除済みなど（2/5/100/101/150）は印を付けて次へスキップ
+// 152/153 は曲ではなく置き場所側の問題（送り元が伝わっていない）なので、印も付けずスキップもしない
+function onError(e){
+  const t = state.tracks[nowIndex];
+  lastError = String(e.data); diag();
+  if (e.data === 152 || e.data === 153) {
+    render();
+    return msg('YouTubeが埋め込みを拒否しました（エラー ' + e.data + '：送り元が伝わっていない）。' +
+      (RELAY ? '中継ページの置き場所を確認してください' : 'blob: などで開いている場合は中継ページURLの設定が必要です') + '。⑤の診断情報を共有してください', true);
+  }
+  if (t) { t.ng = true; save(); }
+  // 全曲が続けて失敗したら止める（無限スキップ防止）
+  if (++errStreak >= state.tracks.length) {
+    render();
+    return msg('続けて ' + errStreak + ' 曲再生できなかったので止めました（エラー ' + e.data + '）', true);
+  }
+  msg('「' + (t ? (t.title || t.id) : '') + '」は再生できませんでした（エラー ' + e.data + '）。次の曲へ進みます', true);
+  const i = autoNext ? nextPlayable(nowIndex, 1) : -1;
+  if (i >= 0) playAt(i); else render();
+}
+
+// ===== ④ ボタン =====
+$('share').onclick = async () => {
+  if (!state.tracks.length) return msg('曲がまだありません', true);
+  const u = shareUrl();
+  try { await navigator.clipboard.writeText(u); msg('共有URLをコピーしました。Discordに貼ってください（' + u.length + '文字）'); }
+  catch(e){ prompt('このURLを共有してください', u); }
+};
+$('newList').onclick = () => {
+  if (state.tracks.length && !confirm('今のリストを消して新しく作りますか？（必要なら先に共有URLをコピーしてください）')) return;
+  state = {name:'', desc:'', memo:'', tracks:[]}; nowIndex = -1;
+  if (player && playerReady) player.stopVideo();
+  save(); renderInfo(); render(); msg('新しいリストを作りました');
+};
+// 埋め込みが使えない環境でも聴けるように、YouTube本体の「動画IDを並べた一時リスト」で開く（最大50曲）
+$('openYt').onclick = () => {
+  const ids = state.tracks.filter(t => !t.ng).map(t => t.id).slice(0, 50);
+  if (!ids.length) return msg('曲がまだありません', true);
+  window.open('https://www.youtube.com/watch_videos?video_ids=' + ids.join(','), '_blank', 'noopener');
+};
+
+// ===== 中継ページ経由のプレイヤー（YT.Player と同じ呼び方ができるようにする） =====
+// v0.1.5: popup=true なら iframe ではなく別窓（window.open）で中継ページを開く。
+// 別窓は CSP の frame-src の対象外なので、スペースが埋め込みを禁止していても動く可能性がある。
+function RelayPlayer(url, ev, popup){
+  const relayOrigin = new URL(url).origin;
+  let target = null, f = null;
+  if (popup) {
+    // noopener を付けない（中継ページから window.opener 経由で返事をもらうため）
+    target = window.open(url, 'pl-relay-player', 'popup,width=520,height=330');
+    if (!target) throw new Error('別窓を開けませんでした（ポップアップがブロックされた可能性）');
+    const d = document.createElement('div');
+    d.id = 'player';
+    d.style.cssText = 'display:flex;align-items:center;justify-content:center;color:#9aa;font-size:13px;text-align:center;padding:8px';
+    d.textContent = '別窓のプレイヤーで再生中（別窓を閉じると止まります）';
+    $('player').replaceWith(d);
+    relayMode = '別窓'; relayFrameStatus = '-（別窓）';
+  } else {
+    f = document.createElement('iframe');
+    f.id = 'player';
+    // 2段構成（スペース → 中継ページ → YouTube）なので、ここでも許可を渡さないと途中で権限が切れる
+    f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+    f.referrerPolicy = 'strict-origin-when-cross-origin';
+    f.setAttribute('frameborder', '0');
+    f.src = url;
+    $('player').replaceWith(f);
+    target = f.contentWindow;
+    relayMode = 'iframe埋め込み'; relayFrameStatus = '読み込み待ち';
+  }
+  let st = PS.UNSTARTED, data = {}, readyFired = false, helloTimer = null, helloCount = 0, seq = 0, sbWarned = false;
+  const waits = {};
+  const post = o => { try { target.postMessage(o, relayOrigin); } catch(e){} };
+  const fireReady = () => { if (!readyFired) { readyFired = true; ev.onReady(); } };
+  window.addEventListener('message', e => {
+    if (e.source !== target || e.origin !== relayOrigin) return;
+    const m = e.data || {};
+    if (m.src !== 'pl-relay') return;
+    if (m.version) relayVersion = m.version;
+    if (!popup) relayFrameStatus = '読み込み済み（応答あり）';
+    if (m.type === 'pong' || m.type === 'hello') {
+      relayInfo = m.info || ''; diag();
+      if (m.sandboxed && !sbWarned) {
+        sbWarned = true; $('diagBox').open = true;
+        msg('中継ページもスペースのサンドボックスを引き継いでいて、YouTubeに送り元が伝わりません。中継方式では直らないので、本体を普通のHTTPSページとして公開する方法に切り替えが必要です', true);
+      }
+      if (m.ready) { clearInterval(helloTimer); fireReady(); }
+    }
+    else if (m.type === 'ready') { clearInterval(helloTimer); relayInfo = m.info || relayInfo; fireReady(); }
+    else if (m.type === 'state') { st = m.state; data = {video_id:m.videoId, title:m.title, author:m.author}; ev.onStateChange({data:st}); }
+    else if (m.type === 'error') ev.onError({data:m.code});
+    else if (m.type === 'imported' || m.type === 'importError') { const cb = waits[m.seq]; if (cb) { delete waits[m.seq]; cb(m); } }
+  });
+  // 中継ページが読み込まれたら、「準備完了」の返事が来るまで1秒ごとに ping を送る（最大30回）。
+  // 中継ページが先に ready を送り終えていても、ping への返事（pong）で準備状況がわかる。
+  const startPing = () => {
+    clearInterval(helloTimer); helloCount = 0;
+    post({type:'ping'});
+    helloTimer = setInterval(() => {
+      if (readyFired || ++helloCount > 30) {
+        clearInterval(helloTimer);
+        if (!readyFired && !relayInfo) { relayInfo = '応答なし（ping 30回）'; diag(); }
+        return;
+      }
+      post({type:'ping'});
+    }, 1000);
+  };
+  if (popup) {
+    startPing();
+    // 別窓が閉じられたら、準備できていない扱いに戻す
+    const closeWatch = setInterval(() => {
+      if (!target.closed) return;
+      clearInterval(closeWatch); clearInterval(helloTimer);
+      ev.onClosed && ev.onClosed();
+    }, 1500);
+  } else {
+    // 注意：CSP でブロックされた iframe でも load は起きる（中身はブラウザのエラーページ）。
+    // なので load だけでは「読み込めた」と言えない。応答（pong）が来たかと、CSP違反の記録で判断する。
+    f.addEventListener('load', () => {
+      if (!relayBlocked && relayFrameStatus === '読み込み待ち') relayFrameStatus = 'load発生（応答はまだ）';
+      diag(); startPing();
+    });
+  }
+  // 自動再生が止められる環境では、プレイヤー内の▶を1回押してもらう必要がある
+  let playHintTimer = null;
+  this.loadVideoById = id => {
+    post({type:'load', id});
+    clearTimeout(playHintTimer);
+    playHintTimer = setTimeout(() => {
+      if (st !== PS.PLAYING && st !== PS.BUFFERING && st !== PS.PAUSED)
+        msg('再生が始まらないときは、プレイヤーの中の ▶ を1回押してください（ブラウザが自動再生を止めている可能性）');
+    }, 4000);
+  };
+  this.playVideo = () => post({type:'play'});
+  this.pauseVideo = () => post({type:'pause'});
+  this.stopVideo = () => post({type:'stop'});
+  this.getPlayerState = () => st;
+  this.getVideoData = () => data;
+  this.importList = (list, ms) => new Promise(res => {
+    const s = ++seq; waits[s] = res;
+    post({type:'import', list, seq:s});
+    setTimeout(() => { if (waits[s]) { delete waits[s]; res({type:'importError', msg:'中継ページから取り込みの応答がありませんでした'}); } }, ms);
+  });
+}
+
+// ===== YouTube IFrame API =====
+// origin は http/https で、かつ "null"（サンドボックス）でないときだけ渡す
+function playerVars(){
+  const pv = {playsinline:1, rel:0};
+  if (/^https?:$/.test(location.protocol) && location.origin && location.origin !== 'null') pv.origin = location.origin;
+  return pv;
+}
+// v0.1.2: YT.Player に div を渡すと、referrerpolicy の無い iframe が作られ 153 になる例がある。
+// そこで iframe を自分で作り、referrerpolicy と allow を「src を入れる前に」付けてから YT.Player に渡す。
+// （既存 iframe を渡すと playerVars は効かないので、同じ値を src のクエリに入れる）
+function makeFrame(id, w, h){
+  const old = document.getElementById(id);
+  const f = document.createElement('iframe');
+  f.id = id;
+  if (w) { f.width = w; f.height = h; }
+  f.referrerPolicy = 'strict-origin-when-cross-origin';
+  f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+  f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+  f.setAttribute('frameborder', '0');
+  const q = new URLSearchParams({enablejsapi:'1'});
+  const pv = playerVars();
+  for (const k in pv) q.set(k, String(pv[k]));
+  f.src = 'https://www.youtube.com/embed/?' + q.toString();
+  old.replaceWith(f);
+  return f;
+}
+function inFrame(){ try { return window.self !== window.top; } catch(e){ return true; } }
+function diag(){
+  let ls = 'OK'; try { localStorage.setItem(KEY + '-t', '1'); localStorage.removeItem(KEY + '-t'); } catch(e){ ls = '使えない'; }
+  const lines = [
+    'version: ' + VERSION,
+    'モード: ' + (RELAY ? '中継（' + RELAY + '）' : '直接埋め込み'),
+    '中継ページの状態: ' + (RELAY ? (relayInfo || '応答なし') : '-'),
+    '中継の方式: ' + relayMode,
+    '中継iframeの読み込み: ' + relayFrameStatus,
+    '中継ページの版: ' + (relayVersion || (RELAY ? '不明（応答なし、または v0.1.4 以前の relay.html）' : '-')),
+    'CSPでブロックされたもの: ' + (cspBlocks.length ? cspBlocks.join(' / ') : 'なし'),
+    'iframe referrerpolicy: ' + (($('player') && $('player').referrerPolicy) || '(未作成)'),
+    'URL種別: ' + location.protocol + '  origin: ' + location.origin,
+    // 実際のセキュリティ上の origin。"null" ならサンドボックス（allow-same-origin なし）で動いている
+    '実効origin: ' + self.origin + (self.origin === 'null' ? '（サンドボックス：allow-same-origin なし）' : ''),
+    '別ページの中に埋め込まれている: ' + (inFrame() ? 'はい' : 'いいえ'),
+    'referrer: ' + (document.referrer || '(なし)'),
+    'YouTube API: ' + apiStatus,
+    '再生用プレイヤー: ' + playerStatus,
+    '取り込み用プレイヤー: ' + importerStatus,
+    '最後の再生エラー: ' + (lastError || 'なし'),
+    'localStorage: ' + ls,
+    'ブラウザ: ' + navigator.userAgent
+  ];
+  $('diag').textContent = lines.join('\n');
+}
+$('diagCopy').onclick = async () => {
+  diag();
+  try { await navigator.clipboard.writeText($('diag').textContent); msg('診断情報をコピーしました'); }
+  catch(e){ prompt('この内容を共有してください', $('diag').textContent); }
+};
+function onApiProblem(text){
+  apiStatus = text; diag(); $('diagBox').open = true;
+  msg('YouTubeの部品を読み込めませんでした（' + text + '）。曲は「YouTubeで開く」から聴けます', true);
+}
+
+$('relayInput').value = RELAY;
+$('relaySave').onclick = () => {
+  const v = $('relayInput').value.trim();
+  if (v && !/^https:\/\//.test(v)) return msg('中継ページURLは https:// で始まるものにしてください', true);
+  try { v ? localStorage.setItem(RELAY_KEY, v) : localStorage.removeItem(RELAY_KEY); } catch(e){ return msg('保存できませんでした', true); }
+  location.reload();
+};
+
+function startRelay(){
+  apiStatus = '中継モード（このページでは読み込まない）'; playerStatus = '中継ページ待ち'; diag();
+  const to = setTimeout(() => {
+    if (playerReady) return;
+    playerStatus = '20秒以内に中継ページが準備できず'; diag(); $('diagBox').open = true;
+    msg('中継ページが応答しません。URLの間違いか、スペース側で外部ページの埋め込みが禁止されている可能性があります', true);
+  }, 20000);
+  try {
+    player = new RelayPlayer(RELAY, {
+      onReady: () => { clearTimeout(to); playerReady = true; playerStatus = 'OK（中継）'; diag(); },
+      onStateChange, onError
+    });
+  } catch(e){ clearTimeout(to); playerStatus = '中継ページURLが不正：' + e.message; diag(); }
+}
+// v0.1.5: 別窓の中継プレイヤー（ボタンを押したときだけ開く。ポップアップはユーザー操作が必要）
+$('popupOpen').onclick = () => {
+  if (!RELAY) return msg('先に中継ページURLを保存してください', true);
+  playerReady = false; relayInfo = ''; relayVersion = '';
+  playerStatus = '別窓の中継ページ待ち'; diag();
+  try {
+    player = new RelayPlayer(RELAY, {
+      onReady: () => { playerReady = true; playerStatus = 'OK（中継・別窓）'; diag(); msg('別窓のプレイヤーが準備できました。曲の▶を押してください（初回は別窓の中の▶が必要なことがあります）'); },
+      onClosed: () => { playerReady = false; playerStatus = '別窓が閉じられた'; diag(); msg('別窓のプレイヤーが閉じられました。もう一度「別窓プレイヤーを開く」を押してください', true); },
+      onStateChange, onError
+    }, true);
+  } catch(e){ playerStatus = e.message; diag(); msg(e.message, true); }
+};
+
+window.onYouTubeIframeAPIReady = () => {
+  clearTimeout(apiTimer);
+  apiStatus = 'OK'; playerStatus = '作成中'; diag();
+  const to = setTimeout(() => {
+    if (playerReady) return;
+    playerStatus = '10秒以内に準備できず'; diag(); $('diagBox').open = true;
+    msg('再生用プレイヤーが準備できませんでした。曲は「YouTubeで開く」から聴けます。⑤の診断情報を共有してください', true);
+  }, 10000);
+  player = new YT.Player(makeFrame('player'), {
+    events:{
+      onReady: () => { clearTimeout(to); playerReady = true; playerStatus = 'OK'; diag(); },
+      onStateChange, onError
+    }});
+};
+// スクリプト自体が読めない（通信遮断・CSP）場合と、読めたが応答しない場合を分けて検出する
+let apiTimer = null;
+if (RELAY) startRelay();
+else {
+  apiTimer = setTimeout(() => { if (apiStatus === '読み込み中') onApiProblem('10秒以内に応答なし'); }, 10000);
+  const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api';
+  s.onerror = () => { clearTimeout(apiTimer); onApiProblem('iframe_api のスクリプトを読み込めない（通信遮断かCSPの可能性）'); };
+  document.head.append(s);
+}
+
+if (location.protocol === 'file:') $('fileWarn').style.display = 'block';
+if (location.protocol === 'blob:' && !RELAY) $('blobWarn').style.display = 'block';
+const opened = load();
+renderInfo(); render(); diag();
+if (opened) msg(opened);
+</script>
+</body>
+</html>
