@@ -186,7 +186,7 @@
         <button id="next" title="次へ">⏭</button>
         <button id="autoNext" class="on">連続再生 ON</button>
       </div>
-      <div class="next" id="nextUp">次の曲：—<a id="ytLink" target="_blank" rel="noopener" hidden>YouTubeで開く ↗</a></div>
+      <div class="next" id="nextUp"><span id="nextText">次の曲：—</span><a id="ytLink" target="_blank" rel="noopener" hidden>YouTubeで開く ↗</a></div>
       <details class="diag" id="diagBox">
         <summary>診断情報（動かないときはこれを貼ってください）</summary>
         <pre id="diag"></pre>
@@ -210,7 +210,7 @@
 const KEY = 'playlist-space-v0.1';
 const ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const $ = id => document.getElementById(id);
-const VERSION = 'v0.1.5';
+const VERSION = 'v0.1.6';
 const PS = {UNSTARTED:-1, ENDED:0, PLAYING:1, PAUSED:2, BUFFERING:3, CUED:5};
 // v0.1.3: blob: のページは Referer を送れない（ブラウザの仕様）ため、YouTubeが152/153で拒否する。
 // 普通のHTTPSのURLに置いた中継ページ（relay.html）にYouTubeを埋め込ませ、postMessage で操作する。
@@ -356,7 +356,8 @@ function renderNowPlaying(){
   b.textContent = !t ? '停止中' : playing ? '再生中' : '一時停止';
   b.className = 'badge' + (playing ? '' : ' off');
   const n = state.tracks[nowIndex + 1];
-  $('nextUp').textContent = '次の曲：' + (n ? (n.title || n.id) : '—');
+  // v0.1.6: #nextUp ごと書き換えると中の #ytLink が消え、次の render で例外になっていた
+  $('nextText').textContent = '次の曲：' + (n ? (n.title || n.id) : '—');
 }
 
 ['name','desc','memo'].forEach(k => $(k).oninput = e => { state[k] = e.target.value; save(); });
@@ -422,10 +423,12 @@ function addMany(){
     if (ids.length && ids.length === last) {
       if (!stableSince) stableSince = Date.now();
       if (Date.now() - stableSince >= 1000) {
-        const valid = ids.filter(id => ID_RE.test(id));
-        valid.forEach(id => state.tracks.push({id, title:'', artist:''}));
-        save(); render(); $('plUrl').value = ''; $('rdWarn').hidden = true;
-        return finish(valid.length + '曲を取り込みました');
+        // v0.1.6: 先にタイマーを止める。後の処理で例外が出ても二度と足さない
+        done = true; clearInterval(timer);
+        let r = null;
+        try { r = addIds(ids); save(); render(); $('plUrl').value = ''; $('rdWarn').hidden = true; }
+        catch(e){ return finish('取り込み中にエラー：' + e.message, true); }
+        return finish(importMsg(r));
       }
     } else { last = ids.length; stableSince = 0; }
     if (Date.now() - started > 15000) finish('取り込めませんでした（非公開リスト・自動ミックス・URL違いの可能性。list=の値：' + lid + '）', true);
@@ -439,11 +442,28 @@ function addManyViaRelay(lid){
   player.importList(lid, 30000).then(m => {
     importing = false; $('addMany').disabled = false;
     if (m.type !== 'imported') { msg(m.msg || '取り込めませんでした', true); return diag(); }
-    const valid = (m.ids || []).filter(id => ID_RE.test(id));
-    valid.forEach(id => state.tracks.push({id, title:'', artist:''}));
-    save(); render(); $('plUrl').value = ''; $('rdWarn').hidden = true;
-    msg(valid.length + '曲を取り込みました'); diag();
+    try {
+      const r = addIds(m.ids || []);
+      save(); render(); $('plUrl').value = ''; $('rdWarn').hidden = true;
+      msg(importMsg(r));
+    } catch(e){ msg('取り込み中にエラー：' + e.message, true); }
+    diag();
   });
+}
+// v0.1.6: 取り込んだID一覧を、重複（リスト内・既存曲とも）を除いて足す。1回5000曲まで
+const IMPORT_MAX = 5000;
+function addIds(ids){
+  const have = new Set(state.tracks.map(t => t.id));
+  let added = 0;
+  for (const id of ids) {
+    if (added >= IMPORT_MAX) break;
+    if (!ID_RE.test(id) || have.has(id)) continue;
+    have.add(id); state.tracks.push({id, title:'', artist:''}); added++;
+  }
+  return {got: ids.length, added};
+}
+function importMsg(r){
+  return r.added + '曲を取り込みました（YouTubeから' + r.got + '件、重複などを除外）';
 }
 // 取り込み用プレイヤーは、初めて取り込むときに作る（ページを開いた時点では作らない）
 let importerPromise = null;
